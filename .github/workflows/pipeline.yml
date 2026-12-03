@@ -1,0 +1,62 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: pipeline-main
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test
+    runs-on: [self-hosted, Linux]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Backend tests (mvn test)
+        run: docker build --target test -t crud-backend:test ./backend/crud-application
+
+      - name: Frontend tests (karma headless)
+        run: docker build --target test -t crud-frontend:test ./frontend/crud-application
+
+  build:
+    name: Build
+    needs: test
+    runs-on: [self-hosted, Linux]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build images
+        run: docker compose build
+
+      - name: Tag images with commit SHA
+        run: |
+          docker tag crud-backend:latest  crud-backend:${{ github.sha }}
+          docker tag crud-frontend:latest crud-frontend:${{ github.sha }}
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: [self-hosted, Linux]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start / update services
+        run: docker compose -p crud-app up -d --no-build --remove-orphans
+
+      - name: Health check
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fs http://localhost:4200/api/v1/users > /dev/null; then
+              echo "App is up"; docker compose -p crud-app ps; exit 0
+            fi
+            sleep 5
+          done
+          echo "App did not become healthy"; docker compose -p crud-app logs --tail=100; exit 1
+
+      - name: Clean dangling images
+        if: always()
+        run: docker image prune -f

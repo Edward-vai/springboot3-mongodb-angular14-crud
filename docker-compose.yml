@@ -1,0 +1,44 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: crud-mongo
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend/crud-application
+      target: runtime
+    image: crud-backend:latest
+    container_name: crud-backend
+    restart: unless-stopped
+    environment:
+      SPRING_DATA_MONGODB_HOST: mongo
+      SPRING_DATA_MONGODB_PORT: "27017"
+      SPRING_DATA_MONGODB_DATABASE: userdb
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "8081:8080"
+
+  frontend:
+    build:
+      context: ./frontend/crud-application
+      target: runtime
+    image: crud-frontend:latest
+    container_name: crud-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "4200:80"
+
+volumes:
+  mongo-data:
